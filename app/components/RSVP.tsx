@@ -20,6 +20,8 @@ const RSVP = () => {
   const [step, setStep] = useState(1);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [attending, setAttending] = useState<"yes" | "no">("yes");
   const [guests, setGuests] = useState(1);
   const [diet, setDiet] = useState<string[]>([]);
@@ -57,12 +59,53 @@ const RSVP = () => {
     setAdditionalGuests(updated);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Save RSVP status in localStorage
-    localStorage.setItem("hasRSVPed", "true");
-    setHasRSVPed(true);
+    const googleSheetUrl = process.env.NEXT_PUBLIC_RSVP_SHEET_URL;
+    if (!googleSheetUrl) {
+      setSubmitError("Missing RSVP endpoint URL. Please set NEXT_PUBLIC_RSVP_SHEET_URL.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSubmitError(null);
+
+    const payload = {
+      name,
+      email,
+      attending,
+      guests,
+      diet,
+      travel,
+      additionalGuests,
+      submittedAt: new Date().toISOString(),
+    };
+
+    try {
+      const resp = await fetch(googleSheetUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!resp.ok) {
+        throw new Error(`Google Sheet submit failed: ${resp.status}`);
+      }
+
+      localStorage.setItem("hasRSVPed", "true");
+      setHasRSVPed(true);
+      setShowConfetti(true);
+      setTimeout(() => setShowConfetti(false), 5000);
+      alert(`Thank you, ${name}! Your RSVP has been submitted.`);
+    } catch (err) {
+      console.error("RSVP submission error:", err);
+      setSubmitError("We couldn’t submit your RSVP right now. Please try again in a moment.");
+    } finally {
+      setIsSubmitting(false);
+    }
 
     setShowConfetti(true);
     setTimeout(() => setShowConfetti(false), 5000);
@@ -116,6 +159,9 @@ const RSVP = () => {
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                    {submitError && (
+                      <p className="text-red-600 font-semibold text-sm">{submitError}</p>
+                    )}
           {/* Step 1: Name */}
           {step === 1 && (
             <div className="flex flex-col gap-2">
@@ -308,9 +354,10 @@ const RSVP = () => {
             <div className="flex justify-center">
               <button
                 type="submit"
-                className="px-6 py-3 bg-pink-400 text-white font-bold rounded-full hover:bg-pink-500 transition-all transform hover:scale-105 shadow-lg"
+                disabled={isSubmitting}
+                className="px-6 py-3 bg-pink-400 text-white font-bold rounded-full hover:bg-pink-500 transition-all transform hover:scale-105 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Submit RSVP
+                {isSubmitting ? "Submitting..." : "Submit RSVP"}
               </button>
             </div>
           )}
